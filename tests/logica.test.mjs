@@ -50,11 +50,50 @@ test('formulario de contacto correcto', () => {
   assert.deepEqual(r.datos, { nombre: 'Lucía', email: 'lucia@ejemplo.com', soy: 'marca', mensaje: 'Hola, queremos patrocinar un evento.' });
 });
 
-test('antispam: campo trampa, envío demasiado rápido y muchos enlaces', () => {
-  assert.equal(revisarEnvio({ ...base, web: 'http://spam' }, AHORA).spam, true);
-  assert.equal(revisarEnvio({ ...base, t: String(AHORA - 1000) }, AHORA).spam, true);
-  assert.equal(revisarEnvio({ ...base, t: '' }, AHORA).spam, true);
-  assert.equal(revisarEnvio({ ...base, mensaje: 'http://a http://b http://c http://d' }, AHORA).spam, true);
+test('la hora del navegador (t) ya no descarta envíos: sin t, en el futuro o de hace 1 s', () => {
+  for (const t of [undefined, '', String(AHORA + 3600e3), String(AHORA - 1000), 'basura']) {
+    const r = revisarEnvio({ ...base, t });
+    assert.ok(r.datos && !r.error, `t=${t}`);
+  }
+});
+
+test('campo trampa y muchos enlaces: error honesto con el email, nunca un «ok» falso', () => {
+  const trampa = revisarEnvio({ ...base, web: 'http://spam' });
+  assert.match(trampa.error, /info@gruposobremesa\.com/);
+  assert.equal(trampa.datos, undefined);
+  const enlaces = revisarEnvio({ ...base, mensaje: 'http://a http://b http://c http://d' });
+  assert.match(enlaces.error, /enlaces.*info@gruposobremesa\.com/);
+  assert.ok(revisarEnvio({ ...base, mensaje: 'Mirad http://a http://b http://c' }).datos, '3 enlaces sí se aceptan');
+  const nl = revisarEnvio({ tipo: 'newsletter', origen: 'invitacion', email: 'a@b.es', web: 'x' });
+  assert.ok(nl.error && !nl.datos, 'también en la newsletter');
+});
+
+test('fechas y horas imposibles no se publican', () => {
+  const ids = ['veleta'];
+  const ev = (extra) => ({ marca: 'veleta', fecha: '2027-03-14', ...extra });
+  assert.match(erroresEvento(ev({ fecha: '2027-02-30' }), ids).join(), /2027-02-30.*no existe/);
+  assert.match(erroresEvento(ev({ fecha: '2027-04-31' }), ids).join(), /2027-04-31.*no existe/);
+  assert.match(erroresEvento(ev({ hora: '25:99' }), ids).join(), /25:99.*00:00 a 23:59/);
+  assert.match(erroresEvento(ev({ horaFin: '24:00', hora: '20:00' }), ids).join(), /24:00/);
+  assert.match(erroresEvento(ev({ horaFin: '03:30' }), ids).join(), /falta la hora de inicio/);
+  assert.match(erroresEvento(ev({ hora: null, horaFin: '03:30' }), ids).join(), /falta la hora de inicio/);
+  assert.match(erroresEvento(ev({ fecha: '2027-3-14' }), ids).join(), /formato AAAA-MM-DD/);
+  // Lo que sí existe
+  assert.deepEqual(erroresEvento(ev({ fecha: '2028-02-29', hora: '00:00', horaFin: '23:59' }), ids), []);
+  assert.deepEqual(erroresEvento(ev({ fecha: '2027-12-31', hora: null }), ids), []);
+});
+
+test('los mensajes de éxito del navegador y de las páginas sin JavaScript coinciden', () => {
+  const js = readFileSync(new URL('../publico/js/main.js', import.meta.url), 'utf8');
+  assert.ok(!js.includes('Ya estás en la lista'));
+  for (const [tipo, pagina] of [['contacto', 'formulario/mensaje-enviado'], ['newsletter', 'formulario/solicitud-recibida']]) {
+    const texto = js.match(new RegExp(`${tipo}: '([^']+)'`))[1];
+    const html = readFileSync(new URL(`../dist/${pagina}/index.html`, import.meta.url), 'utf8');
+    assert.ok(html.includes(texto.replace(/'/g, '&#39;')), `${pagina} dice «${texto}»`);
+    assert.match(html, /<meta name="robots" content="noindex">/);
+  }
+  const error = readFileSync(new URL('../dist/formulario/error/index.html', import.meta.url), 'utf8');
+  assert.match(error, /mailto:info@gruposobremesa\.com/);
 });
 
 test('errores de formulario', () => {

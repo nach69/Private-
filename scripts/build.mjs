@@ -1,5 +1,10 @@
 // Construye la web en la carpeta dist/ a partir de plantillas/, datos/, galeria/, flyers/ y publico/.
 // Sin dependencias: solo Node. Uso: node scripts/build.mjs
+//
+// Solo para las pruebas (en la publicación normal no se usan):
+//   SOBREMESA_HOY=AAAA-MM-DD      construye como si hoy fuera ese día
+//   SOBREMESA_EVENTOS=ruta.json   usa otros eventos en vez de datos/eventos.json
+//   SOBREMESA_DIST=carpeta        construye en otra carpeta en vez de dist/
 import { readFileSync, writeFileSync, mkdirSync, rmSync, cpSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,14 +13,14 @@ import {
 } from './lib.mjs';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
-const DIST = join(RAIZ, 'dist');
+const DIST = join(RAIZ, process.env.SOBREMESA_DIST || 'dist');
 const leerJSON = (ruta) => JSON.parse(readFileSync(join(RAIZ, ruta), 'utf8'));
 const leer = (ruta) => readFileSync(join(RAIZ, ruta), 'utf8');
 
 const avisos = [];
 const config = leerJSON('datos/config.json');
 const marcas = leerJSON('datos/marcas.json');
-const eventos = leerJSON('datos/eventos.json');
+const eventos = leerJSON(process.env.SOBREMESA_EVENTOS || 'datos/eventos.json');
 const idsMarcas = marcas.map((m) => m.id);
 const marcaPorId = Object.fromEntries(marcas.map((m) => [m.id, m]));
 
@@ -51,7 +56,12 @@ const ETIQUETAS = {
 };
 
 // ---------- Bloques generados ----------
-const hoy = hoyEnMadrid();
+const hoyFijo = process.env.SOBREMESA_HOY;
+if (hoyFijo && !/^\d{4}-\d{2}-\d{2}$/.test(hoyFijo)) {
+  console.error(`\nSOBREMESA_HOY «${hoyFijo}» no válida (formato AAAA-MM-DD)\n`);
+  process.exit(1);
+}
+const hoy = hoyFijo || hoyEnMadrid();
 const futuros = eventosFuturos(eventos, hoy);
 
 function flyerEvento(ev, marca, perezosa) {
@@ -214,7 +224,11 @@ const PAGINAS = [
   { plantilla: 'legal-aviso.html', salida: 'aviso-legal/index.html', ruta: '/aviso-legal/', titulo: 'Aviso legal', descripcion: `Aviso legal de la web de ${config.nombre}.`, noindex: true },
   { plantilla: 'legal-privacidad.html', salida: 'privacidad/index.html', ruta: '/privacidad/', titulo: 'Política de privacidad', descripcion: `Cómo trata ${config.nombre} tus datos personales.`, noindex: true },
   { plantilla: 'legal-cookies.html', salida: 'cookies/index.html', ruta: '/cookies/', titulo: 'Política de cookies', descripcion: `Qué guarda la web de ${config.nombre} en tu navegador.`, noindex: true },
-  { plantilla: '404.html', salida: '404.html', ruta: '/404', titulo: 'Página no encontrada', descripcion: config.descripcion, noindex: true }
+  { plantilla: '404.html', salida: '404.html', ruta: '/404', titulo: 'Página no encontrada', descripcion: config.descripcion, noindex: true },
+  // Resultado de los formularios para quien envía sin JavaScript (src/contacto.js redirige aquí)
+  { plantilla: 'formulario-mensaje-enviado.html', salida: 'formulario/mensaje-enviado/index.html', ruta: '/formulario/mensaje-enviado/', titulo: 'Mensaje enviado', descripcion: config.descripcion, noindex: true },
+  { plantilla: 'formulario-solicitud-recibida.html', salida: 'formulario/solicitud-recibida/index.html', ruta: '/formulario/solicitud-recibida/', titulo: 'Solicitud recibida', descripcion: config.descripcion, noindex: true },
+  { plantilla: 'formulario-error.html', salida: 'formulario/error/index.html', ruta: '/formulario/error/', titulo: 'No se ha podido enviar', descripcion: config.descripcion, noindex: true }
 ];
 
 const fotos = fotosGaleria();
@@ -284,5 +298,5 @@ writeFileSync(join(DIST, 'sitemap.xml'),
   indexables.map((p) => `  <url><loc>${config.dominio}${p.ruta}</loc></url>`).join('\n') + '\n</urlset>\n');
 writeFileSync(join(DIST, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${config.dominio}/sitemap.xml\n`);
 
-console.log(`Web construida en dist/ · hoy ${hoy} · ${futuros.length} evento(s) futuro(s) de ${eventos.length} · ${fotos.length} foto(s) en Vosotros`);
+console.log(`Web construida en ${process.env.SOBREMESA_DIST || 'dist'}/ · hoy ${hoy} · ${futuros.length} evento(s) futuro(s) de ${eventos.length} · ${fotos.length} foto(s) en Vosotros`);
 if (avisos.length) console.warn('Avisos:\n- ' + avisos.join('\n- '));

@@ -418,19 +418,24 @@
     consentimiento: function (el) { return el.checked ? '' : 'Marca la casilla para apuntarte.'; }
   };
 
-  // Mensajes al volver de un envío sin JavaScript (?enviado=contacto / ?error=…)
+  // Mensajes de éxito (los mismos que las páginas /formulario/… que ve quien envía sin JavaScript)
   var MENSAJES_OK = {
     contacto: '¡Gracias! Hemos recibido tu mensaje y te responderemos pronto.',
-    newsletter: '¡Hecho! Ya estás en la lista.'
+    newsletter: 'Solicitud recibida. Te escribiremos a este email con los próximos planes.'
   };
+  // Email de contacto para los mensajes de error (sale del enlace del pie)
+  var enlaceEmail = document.querySelector('a[href^="mailto:"]');
+  var EMAIL_CONTACTO = enlaceEmail ? enlaceEmail.getAttribute('href').replace(/^mailto:/, '').split('?')[0] : '';
+  var ERROR_GENERAL = 'No se ha podido enviar. Inténtalo de nuevo en unos minutos o escríbenos directamente' +
+    (EMAIL_CONTACTO ? ' a ' + EMAIL_CONTACTO + '.' : ' al email.');
 
   document.querySelectorAll('[data-formulario]').forEach(function (form) {
     var status = form.querySelector('.form-status');
     var boton = form.querySelector('[type="submit"]');
     var textoBoton = boton.textContent;
     var tipo = form.elements.tipo.value;
-    // Marca de tiempo: los robots suelen enviar en menos de 3 segundos
-    form.elements.t.value = String(Date.now());
+    // Campo «t» (hora del navegador): el servidor ya no lo usa; se mantiene por compatibilidad
+    if (form.elements.t) form.elements.t.value = String(Date.now());
 
     function validarCampo(el) {
       var regla = reglas[el.name];
@@ -459,9 +464,6 @@
       status.textContent = texto || '';
     }
 
-    if (params.get('enviado') === tipo) estado('success', MENSAJES_OK[tipo]);
-    if (params.get('error') === tipo) estado('error', 'No se ha podido enviar. Inténtalo de nuevo o escríbenos directamente al email.');
-
     form.addEventListener('input', function (e) {
       var campo = e.target.closest('.field');
       if (campo && campo.classList.contains('has-error')) validarCampo(e.target);
@@ -481,18 +483,23 @@
         body: new FormData(form),
         headers: { Accept: 'application/json' }
       }).then(function (res) {
-        return res.json().catch(function () { return {}; }).then(function (datos) {
-          if (!res.ok) throw new Error(datos.error || 'HTTP ' + res.status);
+        // Éxito solo si la respuesta es correcta Y trae {"ok": true}; cualquier otra cosa es un error
+        return res.json().catch(function () { return null; }).then(function (datos) {
+          if (!res.ok || !datos || datos.ok !== true) {
+            var fallo = new Error('HTTP ' + res.status);
+            // Solo se enseña el texto que manda nuestro servidor (nunca «Failed to fetch» y similares)
+            if (datos && typeof datos.error === 'string' && datos.error) fallo.textoServidor = datos.error;
+            throw fallo;
+          }
           return datos;
         });
       }).then(function () {
         form.reset();
-        form.elements.t.value = String(Date.now());
+        if (form.elements.t) form.elements.t.value = String(Date.now());
         estado('success', MENSAJES_OK[tipo]);
         form.dispatchEvent(new CustomEvent('enviado'));
       }).catch(function (err) {
-        var texto = err && err.message && !/^HTTP/.test(err.message) ? err.message
-          : 'No se ha podido enviar. Inténtalo de nuevo en unos minutos o escríbenos directamente al email.';
+        var texto = err && err.textoServidor ? err.textoServidor : ERROR_GENERAL;
         estado('error', texto);
       }).then(function () {
         boton.disabled = false;

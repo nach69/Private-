@@ -1,13 +1,46 @@
-// Comprobaciones en un navegador real (Chromium + Playwright) sobre dist/.
-// Uso: npm run test:navegador
+// Comprobaciones en un navegador real (Chromium + Playwright).
+// Uso: npm run test:navegador  (la primera vez: npx playwright install chromium)
+//
+// Para que no dependan de la fecha de hoy ni de los eventos reales, se construye una copia
+// de la web en dist-pruebas/ con los eventos de tests/datos/eventos.json y como si hoy fuera
+// 2026-11-20. La carpeta dist/ (la que se publica) no se toca.
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { chromium, devices } = require('playwright');
 
-const DIST = path.join(__dirname, '..', 'dist');
+const RAIZ = path.join(__dirname, '..');
+const DIST = path.join(RAIZ, 'dist-pruebas');
+execFileSync(process.execPath, [path.join(RAIZ, 'scripts', 'build.mjs')], {
+  stdio: 'inherit',
+  env: { ...process.env, SOBREMESA_HOY: '2026-11-20', SOBREMESA_EVENTOS: 'tests/datos/eventos.json', SOBREMESA_DIST: 'dist-pruebas' }
+});
+
+// /api/contacto con el código real del Worker; Resend simulado (nunca se envían correos de verdad)
+let correosSimulados = 0;
+const fetchOriginal = globalThis.fetch;
+globalThis.fetch = async (url, opciones) => {
+  if (String(url).startsWith('https://api.resend.com/')) { correosSimulados++; return new Response('{"id":"prueba"}', { status: 200 }); }
+  return fetchOriginal(url, opciones);
+};
+const ENV_PRUEBA = { RESEND_API_KEY: 'clave-falsa', EMAIL_FROM: 'Web <web@ejemplo.com>' };
+async function atenderFormulario(req, res) {
+  const { onRequestPost } = await import('../src/contacto.js');
+  const trozos = [];
+  for await (const t of req) trozos.push(t);
+  const cabeceras = new Headers();
+  for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') cabeceras.set(k, v);
+  const peticion = new Request(`http://${req.headers.host}${req.url}`, { method: 'POST', headers: cabeceras, body: Buffer.concat(trozos) });
+  const r = await onRequestPost({ request: peticion, env: ENV_PRUEBA });
+  res.writeHead(r.status, Object.fromEntries(r.headers));
+  res.end(Buffer.from(await r.arrayBuffer()));
+}
 const TIPOS = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.mp4': 'video/mp4', '.xml': 'application/xml', '.txt': 'text/plain' };
 const servidor = http.createServer((req, res) => {
+  if (req.method === 'POST' && req.url.split('?')[0] === '/api/contacto') {
+    return atenderFormulario(req, res).catch((e) => { console.error(e); res.writeHead(500); res.end(); });
+  }
   let ruta = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (ruta.endsWith('/')) ruta += 'index.html';
   const archivo = path.join(DIST, ruta);
@@ -22,7 +55,8 @@ const ok = (cond, texto) => { console.log((cond ? 'OK   ' : 'FALLA') + ' ' + tex
 (async () => {
   await new Promise((r) => servidor.listen(0, r));
   const BASE = `http://localhost:${servidor.address().port}`;
-  const navegador = await chromium.launch();
+  // CHROMIUM_PATH: usar un Chromium ya instalado si no se puede descargar el de Playwright
+  const navegador = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 
   // 1. Nada de terceros y sin errores
   const ctx = await navegador.newContext({ ...devices['iPhone 13'] });
@@ -103,6 +137,75 @@ const ok = (cond, texto) => { console.log((cond ? 'OK   ' : 'FALLA') + ' ' + tex
   await p3.clock.runFor(8000);
   ok(await p3.isHidden('#invitacion-newsletter'), 'tras cerrarla no vuelve a salir');
   await ctx3.close();
+
+  // 6. Respuesta del formulario con JavaScript: solo {"ok":true} es éxito
+  const ctx4 = await navegador.newContext();
+  const p4 = await ctx4.newPage();
+  const rellenarContacto = async (pag) => {
+    await pag.fill('#cf-nombre', 'Lucía');
+    await pag.fill('#cf-email', 'lucia@ejemplo.com');
+    await pag.selectOption('#cf-soy', 'local');
+    await pag.fill('#cf-mensaje', 'Tenemos un local en Ruzafa y queremos hablar.');
+    await pag.check('#cf-privacidad');
+  };
+  const estadoContacto = '#form-contacto .form-status';
+  await p4.route('**/api/contacto', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<html>Página de error del proxy</html>' }));
+  await p4.goto(BASE + '/contacto/');
+  await rellenarContacto(p4);
+  await p4.click('#form-contacto [type=submit]');
+  await p4.waitForSelector(estadoContacto + '.is-error, ' + estadoContacto + '.is-success');
+  ok(await p4.$eval(estadoContacto, (e) => e.classList.contains('is-error')), 'un 200 con HTML se muestra como error');
+  ok((await p4.textContent(estadoContacto)).includes('info@gruposobremesa.com'), 'el error incluye el email de contacto');
+  await p4.unroute('**/api/contacto');
+  await p4.route('**/api/contacto', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":false}' }));
+  await p4.goto(BASE + '/contacto/');
+  await rellenarContacto(p4);
+  await p4.click('#form-contacto [type=submit]');
+  await p4.waitForSelector(estadoContacto + '.is-error, ' + estadoContacto + '.is-success');
+  ok(await p4.$eval(estadoContacto, (e) => e.classList.contains('is-error')), 'un 200 con {"ok":false} se muestra como error');
+  await p4.unroute('**/api/contacto');
+  await p4.route('**/api/contacto', (r) => r.abort('failed'));
+  await p4.goto(BASE + '/contacto/');
+  await rellenarContacto(p4);
+  await p4.click('#form-contacto [type=submit]');
+  await p4.waitForSelector(estadoContacto + '.is-error');
+  ok((await p4.textContent(estadoContacto)).includes('info@gruposobremesa.com'), 'sin conexión: error con el email (no «Failed to fetch»)');
+  await p4.unroute('**/api/contacto');
+  await p4.route('**/api/contacto', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
+  await p4.goto(BASE + '/contacto/');
+  await rellenarContacto(p4);
+  await p4.click('#form-contacto [type=submit]');
+  await p4.waitForSelector(estadoContacto + '.is-error, ' + estadoContacto + '.is-success');
+  ok(await p4.$eval(estadoContacto, (e) => e.classList.contains('is-success')), '{"ok":true} se muestra como éxito');
+  await p4.fill('#nl-email', 'ana@ejemplo.com');
+  await p4.check('#nl-consentimiento');
+  await p4.click('#form-newsletter [type=submit]');
+  await p4.waitForSelector('#form-newsletter .form-status.is-success');
+  ok((await p4.textContent('#form-newsletter .form-status')) === 'Solicitud recibida. Te escribiremos a este email con los próximos planes.', 'la newsletter dice «Solicitud recibida», no «ya estás en la lista»');
+  await ctx4.close();
+
+  // 7. Sin JavaScript: el envío se procesa (con el código real del Worker) y se ve un resultado
+  const ctx5 = await navegador.newContext({ javaScriptEnabled: false });
+  const p5 = await ctx5.newPage();
+  const antes = correosSimulados;
+  await p5.goto(BASE + '/contacto/');
+  await p5.fill('#cf-nombre', 'Lucía');
+  await p5.fill('#cf-email', 'lucia@ejemplo.com');
+  await p5.selectOption('#cf-soy', 'local');
+  await p5.fill('#cf-mensaje', 'Tenemos un local en Ruzafa y queremos hablar.');
+  await p5.check('#cf-privacidad');
+  await Promise.all([p5.waitForURL('**/formulario/mensaje-enviado/'), p5.click('#form-contacto [type=submit]')]);
+  ok(correosSimulados === antes + 1 && (await p5.textContent('h1')).includes('Mensaje enviado'), 'sin JavaScript: contacto enviado y página «Mensaje enviado»');
+  await p5.goto(BASE + '/contacto/');
+  await p5.fill('#nl-email', 'ana@ejemplo.com');
+  await p5.check('#nl-consentimiento');
+  await Promise.all([p5.waitForURL('**/formulario/solicitud-recibida/'), p5.click('#form-newsletter [type=submit]')]);
+  ok((await p5.textContent('h1')).includes('Solicitud recibida'), 'sin JavaScript: newsletter y página «Solicitud recibida»');
+  await p5.goto(BASE + '/contacto/');
+  await p5.fill('#nl-email', 'ana@ejemplo.com');
+  await Promise.all([p5.waitForURL('**/formulario/error/'), p5.click('#form-newsletter [type=submit]')]);
+  ok((await p5.textContent('main')).includes('info@gruposobremesa.com'), 'sin JavaScript: si falta la casilla, página de error con el email');
+  await ctx5.close();
 
   await navegador.close();
   servidor.close();

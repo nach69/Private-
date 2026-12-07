@@ -1,0 +1,33 @@
+[
+  {
+    "_nota": "Eventos fijos para las pruebas de navegador (no se publican). La prueba construye como si hoy fuera 2026-11-20.",
+    "marca": "basto",
+    "titulo": "Evento de prueba que acaba de madrugada",
+    "fecha": "2026-11-28",
+    "hora": "20:00",
+    "horaFin": "03:30",
+    "lugar": "Lugar de prueba",
+    "flyer": null,
+    "entradas": "https://example.com/entradas"
+  },
+  {
+    "marca": "solea",
+    "titulo": null,
+    "fecha": "2026-12-22",
+    "hora": null,
+    "lugar": null,
+    "flyer": null,
+    "entradas": null,
+    "censurado": true
+  },
+  {
+    "marca": "tutto-passa",
+    "titulo": "Nochevieja de prueba",
+    "fecha": "2026-12-31",
+    "hora": "00:30",
+    "horaFin": "05:30",
+    "lugar": "Lugar de prueba",
+    "flyer": null,
+    "entradas": null
+  }
+]
