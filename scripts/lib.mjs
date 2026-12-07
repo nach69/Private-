@@ -10,15 +10,33 @@ export function hoyEnMadrid(ahora = new Date()) {
 }
 
 const FECHA_RE = /^\d{4}-\d{2}-\d{2}$/;
+const HORA_RE = /^\d{2}:\d{2}$/;
+
+/** ¿Existe ese día en el calendario? (2027-02-30 o 2027-04-31, no) */
+function fechaExiste(iso) {
+  const [a, m, d] = iso.split('-').map(Number);
+  const f = new Date(Date.UTC(a, m - 1, d));
+  return f.getUTCFullYear() === a && f.getUTCMonth() === m - 1 && f.getUTCDate() === d;
+}
+
+/** Problema de una hora «HH:MM», o '' si está bien (de 00:00 a 23:59). */
+function problemaHora(valor, campo, ejemplo) {
+  if (!HORA_RE.test(valor)) return `${campo} «${valor}» no válida (formato ${ejemplo})`;
+  const [h, m] = valor.split(':').map(Number);
+  if (h > 23 || m > 59) return `${campo} «${valor}» no existe (va de 00:00 a 23:59)`;
+  return '';
+}
 
 /** Comprueba que un evento tiene lo mínimo; devuelve la lista de problemas. */
 export function erroresEvento(ev, idsMarcas) {
   const errores = [];
   if (!ev || typeof ev !== 'object') return ['no es un evento'];
   if (!idsMarcas.includes(ev.marca)) errores.push(`marca desconocida «${ev.marca}» (usa una de: ${idsMarcas.join(', ')})`);
-  if (!FECHA_RE.test(ev.fecha || '') || Number.isNaN(Date.parse(ev.fecha))) errores.push(`fecha «${ev.fecha}» no válida (formato AAAA-MM-DD)`);
-  if (ev.hora && !/^\d{2}:\d{2}$/.test(ev.hora)) errores.push(`hora «${ev.hora}» no válida (formato 18:00)`);
-  if (ev.horaFin && !/^\d{2}:\d{2}$/.test(ev.horaFin)) errores.push(`horaFin «${ev.horaFin}» no válida (formato 03:30)`);
+  if (typeof ev.fecha !== 'string' || !FECHA_RE.test(ev.fecha)) errores.push(`fecha «${ev.fecha}» no válida (formato AAAA-MM-DD)`);
+  else if (!fechaExiste(ev.fecha)) errores.push(`fecha «${ev.fecha}» no existe en el calendario (revisa el día y el mes)`);
+  if (ev.hora) { const p = problemaHora(String(ev.hora), 'hora', '18:00'); if (p) errores.push(p); }
+  if (ev.horaFin) { const p = problemaHora(String(ev.horaFin), 'horaFin', '03:30'); if (p) errores.push(p); }
+  if (ev.horaFin && !ev.hora) errores.push(`hay horaFin («${ev.horaFin}») pero falta la hora de inicio («hora»)`);
   if (ev.entradas && !/^https:\/\//.test(ev.entradas)) errores.push('el enlace de entradas debe empezar por https://');
   return errores;
 }

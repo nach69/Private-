@@ -67,18 +67,30 @@ El nombre «Grupo Sobremesa» se cambia **solo** en `datos/config.json` (`nombre
 
 - Generador propio sin dependencias: `scripts/build.mjs` junta `plantillas/` + `datos/` + `galeria/` + `flyers/` + `publico/` en `dist/`.
 - Worker de Cloudflare: `src/worker.js` sirve `dist/` y atiende `/api/contacto` (`src/contacto.js`, lógica en `lib/formulario.mjs`). Configuración en `wrangler.jsonc`.
-- Formulario de contacto y newsletter: Envía a info@ con la API de **Resend**. Antispam: campo trampa, tiempo mínimo de rellenado, comprobación de origen y límite de enlaces.
+- Formulario de contacto y newsletter: envía a info@ con la API de **Resend**. Nunca responde «enviado» si Resend no ha aceptado el correo (y que Resend lo acepte no garantiza que llegue). Filtros básicos: campo trampa, comprobación de origen, límite de enlaces y de tamaño (32 KB); si saltan, la persona ve un error con el email de contacto. **No son una protección real contra abusos** (para eso haría falta un límite por IP o Turnstile en Cloudflare). Sin JavaScript, el envío lleva a `/formulario/mensaje-enviado/`, `/formulario/solicitud-recibida/` o `/formulario/error/`.
 - Sin cookies ni nada de terceros. El aviso de cookies guarda la elección en el navegador (`sm_cookies`); si algún día se incrusta algo de fuera, se marca con `data-consent-src` y solo se carga tras «Aceptar».
 - Cabeceras de seguridad y caché en `publico/_headers`. La dirección de prueba `workers.dev` lleva `noindex`.
 
 ### Probar en local
 
 ```bash
-npm test                 # construye y pasa las pruebas de lógica y del formulario
-npm run test:navegador   # pruebas en Chromium (necesita Playwright)
-npm run dev              # construye y sirve la web en http://localhost:8080
-npx wrangler dev         # igual, pero imitando Cloudflare (incluye el formulario)
+npm test                    # construye y pasa las pruebas de lógica y del formulario (no necesita instalar nada)
+npm ci                      # instala Playwright y Wrangler (versiones fijadas en package-lock.json)
+npx playwright install chromium   # solo la primera vez: descarga el navegador de pruebas
+npm run test:navegador      # pruebas en Chromium
+npm run dev                 # construye y sirve la web en http://localhost:8080
+npx wrangler dev            # igual, pero imitando Cloudflare (incluye el formulario)
 ```
+
+Las pruebas de navegador construyen una copia aparte en `dist-pruebas/` con los eventos de `tests/datos/eventos.json` y como si hoy fuera el 20/11/2026, así no dependen de la fecha real. `dist/` no se toca. Si no se puede descargar el navegador, se puede usar uno instalado con `CHROMIUM_PATH=/ruta/a/chrome npm run test:navegador`.
+
+### Antes de publicar la web de verdad
+
+```bash
+npm run build && npm run check:publicacion
+```
+
+Falla mientras queden datos legales obligatorios sin rellenar (titular, NIF, dirección) o avisos de «Borrador» en las páginas legales. No falla por otros «PENDIENTE» (notas, home). La lista de comprobaciones está al principio de `scripts/check-publicacion.mjs`. Se ejecuta a mano: no forma parte de la build de Cloudflare.
 
 ### Configuración de Cloudflare (Worker conectado a GitHub)
 

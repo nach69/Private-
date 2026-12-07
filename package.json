@@ -7,7 +7,12 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node scripts/build.mjs && node --test tests/*.test.mjs",
-    "test:navegador": "node scripts/build.mjs && node tests/navegador.cjs",
-    "dev": "node scripts/build.mjs && cd dist && python3 -m http.server 8080"
+    "test:navegador": "node tests/navegador.cjs",
+    "dev": "node scripts/build.mjs && cd dist && python3 -m http.server 8080",
+    "check:publicacion": "node scripts/check-publicacion.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2",
+    "wrangler": "4.171.1"
   }
 }
