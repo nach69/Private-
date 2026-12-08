@@ -24,10 +24,10 @@
     "marcas": "6"
   },
   "titular": {
-    "_nota": "Datos del titular legal de la web (Jorge, como autónomo). Los pasa Jorge.",
-    "nombre": null,
-    "nif": null,
-    "direccion": null
+    "_nota": "Datos del titular legal de la web (Jorge, como autónomo). Datos fiscales pasados el 7/12/2026.",
+    "nombre": "Jorge Mesas Genís",
+    "nif": "54518652G",
+    "direccion": "Calle Cirilo Amorós 16, piso 4, puerta 7, 46004 Valencia (España)"
   },
   "fechaTextosLegales": "24 de noviembre de 2026",
   "nieve": {
